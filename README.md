@@ -82,7 +82,8 @@ zones are on this server and delegated in the RIPE Database, and what is wrong (
 RIPE"). Click a prefix to see its reverse zones, and per zone:
 
 * whether the zone is on this server (if not, **Add** opens "Add reverse zones" with the prefix filled in;
-  **Add 3** on the prefix row and **Add missing zones** do this for several at once),
+  **Add all zones** on the prefix row does this for the whole prefix, **Add missing zones** for every
+  prefix; zones that already exist are left alone),
 * whether the RIPE Database delegates it (a `domain` object) and to which nameservers,
 * whether those nameservers match the NS records of the zone.
 

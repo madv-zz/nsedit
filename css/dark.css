@@ -282,3 +282,11 @@ html[data-theme="dark"] .ripeproblem {
 html[data-theme="dark"] .ripeok {
     color: #5fd068;
 }
+html[data-theme="dark"] button.ripeaddprefix {
+    background-color: var(--raised);
+    color: var(--text);
+}
+html[data-theme="dark"] button.ripeaddprefix:hover {
+    background-color: var(--accent);
+    color: #FFFFFF;
+}

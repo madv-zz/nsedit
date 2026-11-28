@@ -1402,8 +1402,9 @@ $(document).ready(function () {
                     text: 'Add missing zones',
                     cssClass: 'ripeaddmissing',
                     click: function() {
-                        var missing = [];
-                        ripeRecords.forEach(function(r) { missing = missing.concat(r.missing); });
+                        // one line per prefix: "Add reverse zones" skips the zones that already exist
+                        var missing = ripeRecords.filter(function(r) { return r.missing.length; })
+                            .map(function(r) { return r.prefix; });
                         if (missing.length) addReverseZones(missing);
                     }
                 },
@@ -1510,11 +1511,14 @@ $(document).ready(function () {
                     if (!r.zones) return '';
                     var $out = $('<span>').text(r.onserver + ' of ' + r.zones + ' ');
                     if (r.missing.length) {
-                        $out.append($('<a href="#" class="ripeaddzone">').text('Add ' + r.missing.length).click(function(e) {
-                            e.preventDefault();
-                            e.stopPropagation();  // do not open the zones as well
-                            addReverseZones(r.missing);
-                        }));
+                        // the prefix itself: "Add reverse zones" makes all its zones and skips the existing ones
+                        $out.append($('<button type="button" class="ripeaddprefix">')
+                            .text(r.missing.length == r.zones ? 'Add all zones' : 'Add ' + r.missing.length + ' missing')
+                            .attr('title', 'Add the reverse zones of ' + r.prefix + ' that are not on this server')
+                            .click(function(e) {
+                                e.stopPropagation();  // do not open the zones as well
+                                addReverseZones([r.prefix]);
+                            }));
                     }
                     return $out;
                 }

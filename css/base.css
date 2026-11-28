@@ -199,3 +199,18 @@ tr.jtable-row-selected .ripeok,
 tr.jtable-row-selected a.ripeaddzone {
     color: inherit;
 }
+/* "Add all zones" on a prefix row, in the style of the toolbar buttons */
+button.ripeaddprefix {
+    background: #000;
+    color: #fff;
+    border: 0;
+    border-radius: 3px;
+    padding: 3px 8px;
+    margin-left: 4px;
+    font: inherit;
+    font-size: 12px;
+    cursor: pointer;
+}
+button.ripeaddprefix:hover {
+    background: #3e8ed0;
+}
