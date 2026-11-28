@@ -361,8 +361,9 @@ without the fix (except the SOA serial of reverse zones, see below).
   `RIPE-NCC-END-MNT`; an IPv4 range that is not one CIDR block is split up), one row per prefix with a
   summary of its reverse zones. Click a prefix to see per zone whether it is on the server, whether the
   RIPE Database delegates it (`domain` object) and whether those nameservers match the NS records.
-  **Add** / **Add missing zones** open "Add reverse zones" with the prefixes filled in; **Only problems**
-  hides the prefixes that are fine.
+  **Add all zones** on a prefix row, **Add** per zone and **Add missing zones** open "Add reverse zones"
+  with the prefix(es) filled in, so all zones of a prefix are added in one go; **Only problems** hides the
+  prefixes that are fine.
 - Only the public RIPE Database REST API, no API key. The handles and the fetched data are stored in a new
   table `settings` in the nsedit database (created automatically in an existing database); the RIPE data
   is kept until the next **Refresh from RIPE**, the server side is checked live.

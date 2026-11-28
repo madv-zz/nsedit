@@ -10,7 +10,8 @@ Runs in the Playwright image, for example:
 Reads NSEDIT_ADMIN_USER / NSEDIT_ADMIN_PASSWORD from .env (never prints them). Fails on every JavaScript
 error, failed request or console error/warning, so a library update that breaks the UI is caught.
 Creates and removes the zones uitest.example. and 113.0.203.in-addr.arpa. and the user uitest@example.com.
-RIPE_MOCK=1 also tests the RIPE screen against the stand-in in tests/ripe-mock (adds and removes ORG-EXAMPLE1-RIPE).
+RIPE_MOCK=1 also tests the RIPE screen against the stand-in in tests/ripe-mock (adds and removes ORG-EXAMPLE1-RIPE
+and the zones 0.18.198.in-addr.arpa. and 1.18.198.in-addr.arpa.).
 """
 import os
 import re
@@ -23,6 +24,7 @@ ZONE = 'uitest.example.'
 REVZONE = '113.0.203.in-addr.arpa.'  # made through 'Add reverse zones' for 203.0.113.0/24
 USER = 'uitest@example.com'
 RIPEORG = 'ORG-EXAMPLE1-RIPE'
+RIPEZONES = ['0.18.198.in-addr.arpa.', '1.18.198.in-addr.arpa.']  # made through "Add all zones" for 198.18.0.0/23
 EXPECTED = {'jQuery.fn.jquery': '3.7.1', 'jQuery.ui.version': '1.14.2'}
 
 env = {}
@@ -100,7 +102,7 @@ def cleanup(page):
             if (u.emailaddress === user) await post('users.php?action=delete', {id: u.id});
         }
         await post('zones.php?action=ripeorgdelete', {handle: org});
-    }""", [[ZONE, REVZONE], USER, RIPEORG])
+    }""", [[ZONE, REVZONE] + RIPEZONES, USER, RIPEORG])
 
 
 def zones(page):
@@ -270,8 +272,9 @@ def ripe(page):
     page.locator('#RipeResources .jtable-toolbar-item', has_text='Refresh from RIPE').click()
     row = page.locator('#RipeResources > .jtable-main-container > table > tbody > tr.jtable-data-row', has_text='198.18.0.0/23')
     expect(row).to_contain_text('2× Not on this server, not delegated in RIPE')
-    expect(row.locator('td.onserver')).to_have_text('0 of 2 Add 2')
-    expect(page.locator('#RipeResources .jtable-title-text').first).to_contain_text('fetched from RIPE')
+    expect(row.locator('td.onserver')).to_have_text('0 of 2 Add all zones')
+    expect(page.locator('#RipeResources .jtable-title-text').first).to_have_text(
+        re.compile(r'fetched from RIPE \d\d-\d\d-\d{4} \d\d:\d\d\)$'))
     step('RIPE: refresh shows one row per prefix with a summary')
 
     row.locator('td.zones').click()
@@ -281,12 +284,27 @@ def ripe(page):
     expect(child.locator('tr.jtable-data-row', has_text='1.18.198.in-addr.arpa.')).to_contain_text('Not on this server')
     step('RIPE: click a prefix to see its reverse zones')
 
-    row.locator('a.ripeaddzone').click()
+    row.locator('button.ripeaddprefix').click()
     form = page.locator('.ui-dialog:visible #jtable-create-form')
-    expect(form.locator('#Edit-prefixes')).to_have_value('198.18.0.0/24\n198.18.1.0/24')
+    expect(form.locator('#Edit-prefixes')).to_have_value('198.18.0.0/23')
+    dialog_button(page, 'AddRecordDialogSaveButton')
+    result = page.locator('.ui-dialog', has=page.locator('#reverseresult'))
+    expect(result).to_contain_text('Created (2)')
+    result.locator('.ui-dialog-buttonpane button', has_text='Close').click()
+    expect(result).to_be_hidden()
+    expect(page.locator('.ui-dialog:visible')).to_have_count(0)  # the add dialog fades out
+    expect(row.locator('td.onserver')).to_have_text('2 of 2')
+    step('RIPE: "Add all zones" adds every reverse zone of the prefix in one go')
+
+    page.locator('#RipeResources .jtable-toolbar-item', has_text='Add missing zones').click()
+    form = page.locator('.ui-dialog:visible #jtable-create-form')
+    expect(form.locator('#Edit-prefixes')).to_have_value(re.compile(r'(^|\n)198\.19\.0\.0/24(\n|$)'))
+    prefixes = form.locator('#Edit-prefixes').input_value().split('\n')
+    if '198.18.0.0/23' in prefixes or len(prefixes) != len(set(prefixes)):
+        problems.append(f'"Add missing zones" filled in {prefixes}')
     page.locator('.ui-dialog:visible').get_by_role('button', name='Cancel').click()
     expect(page.locator('.ui-dialog:visible')).to_have_count(0)
-    step('RIPE: "Add 2" opens the reverse zones form with the prefixes filled in')
+    step('RIPE: "Add missing zones" fills in one line per prefix')
 
     page.locator('#RipeResources .jtable-toolbar-item', has_text='Only problems').click()
     expect(page.locator('#RipeResources .jtable-toolbar-item', has_text='Show all')).to_have_count(1)
@@ -299,6 +317,10 @@ def ripe(page):
     expect(page.locator('#RipeOrgs tr.jtable-data-row')).to_have_count(0)
     expect(page.locator('#RipeResources tr.jtable-data-row')).to_have_count(0)
     step('RIPE: remove organisation')
+    page.evaluate("""async (zones) => {
+        for (const z of zones) await fetch('zones.php?action=delete', {method: 'POST', body: new URLSearchParams({id: z}),
+            headers: {'X-CSRF-Token': window.csrf_token}}).then(r => r.json());
+    }""", RIPEZONES)
 
 
 def delete_zone(page):
