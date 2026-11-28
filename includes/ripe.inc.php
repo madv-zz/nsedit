@@ -162,43 +162,62 @@ function ripe_org_resources($handle) {
     return $ret;
 }
 
-# Look up the domain objects of many reverse zones at once (a few requests in parallel).
-# Returns array(zone => list of nameservers, an empty list when not delegated, or null when
-# the lookup failed).
-function ripe_domains($zones, $parallel = 8) {
+# Look up the domain objects of many reverse zones at once, a few requests in parallel. The RIPE
+# Database answers 429 (Too Many Requests) to more than about four at a time: those are tried
+# again after a pause. Returns array(zone => list of nameservers, an empty list when not
+# delegated, or null when the lookup failed).
+function ripe_domains($zones, $parallel = 4, $attempts = 5) {
     $ret = array();
-    foreach (array_chunk($zones, $parallel) as $chunk) {
-        $mh = curl_multi_init();
-        $handles = array();
-        foreach ($chunk as $zone) {
-            $ch = ripe_curl_handle(ripe_api_url() . '/ripe/domain/' . rawurlencode(rtrim($zone, '.')));
-            curl_multi_add_handle($mh, $ch);
-            $handles[$zone] = $ch;
-        }
-        do {
-            $status = curl_multi_exec($mh, $running);
-            if ($running) {
-                curl_multi_select($mh, 1.0);
+    $todo = $zones;
+    for ($attempt = 1; $todo && $attempt <= $attempts; $attempt++) {
+        $retry = array();
+        $wait = 0;
+        foreach (array_chunk($todo, $parallel) as $chunk) {
+            $mh = curl_multi_init();
+            $handles = array();
+            foreach ($chunk as $zone) {
+                $ch = ripe_curl_handle(ripe_api_url() . '/ripe/domain/' . rawurlencode(rtrim($zone, '.')));
+                curl_setopt($ch, CURLOPT_HEADERFUNCTION, function ($ch, $line) use (&$wait) {
+                    if (preg_match('/^Retry-After:\s*([0-9]+)/i', $line, $m)) {
+                        $wait = max($wait, min((int) $m[1], 30));
+                    }
+                    return strlen($line);
+                });
+                curl_multi_add_handle($mh, $ch);
+                $handles[$zone] = $ch;
             }
-        } while ($running && $status == CURLM_OK);
-        foreach ($handles as $zone => $ch) {
-            list($code, $json) = ripe_curl_result($ch, curl_multi_getcontent($ch));
-            if ($code == 404) {
-                $ret[$zone] = array();
-            } elseif ($code == 200) {
-                $ns = array();
-                foreach (ripe_objects($json) as $o) {
-                    foreach ($o[1]['nserver'] ?? array() as $n) {
-                        $ns[] = ns_normalise(preg_split('/\s+/', trim($n))[0]);  # "ns.example.com 192.0.2.1"
+            do {
+                $status = curl_multi_exec($mh, $running);
+                if ($running) {
+                    curl_multi_select($mh, 1.0);
+                }
+            } while ($running && $status == CURLM_OK);
+            foreach ($handles as $zone => $ch) {
+                list($code, $json) = ripe_curl_result($ch, curl_multi_getcontent($ch));
+                if ($code == 404) {
+                    $ret[$zone] = array();
+                } elseif ($code == 200) {
+                    $ns = array();
+                    foreach (ripe_objects($json) as $o) {
+                        foreach ($o[1]['nserver'] ?? array() as $n) {
+                            $ns[] = ns_normalise(preg_split('/\s+/', trim($n))[0]);  # "ns.example.com 192.0.2.1"
+                        }
+                    }
+                    $ret[$zone] = $ns;
+                } else {
+                    $ret[$zone] = null;
+                    if ($code == 429 || $code == 0 || $code >= 500) {
+                        $retry[] = $zone;
                     }
                 }
-                $ret[$zone] = $ns;
-            } else {
-                $ret[$zone] = null;
+                curl_multi_remove_handle($mh, $ch);
             }
-            curl_multi_remove_handle($mh, $ch);
+            curl_multi_close($mh);
         }
-        curl_multi_close($mh);
+        $todo = $retry;
+        if ($todo && $attempt < $attempts) {
+            sleep(max($wait, $attempt));
+        }
     }
     return $ret;
 }

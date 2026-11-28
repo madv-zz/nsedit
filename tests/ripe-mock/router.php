@@ -11,6 +11,8 @@
 #   198.51.100.0/24     ASSIGNED PA      made by the LIR itself (no RIPE NCC maintainer): left out
 #   2001:db8:100::/47   ALLOCATED-BY-RIR zones made by the smoke test; one with other nameservers
 # ORG-EXAMPLE2-RIPE exists but holds nothing. Every other organisation does not exist.
+# Every second lookup of 101.51.198.in-addr.arpa gets 429 Too Many Requests, like the real RIPE
+# Database when asked too much at once: nsedit must try again.
 
 function obj($type, $attrs) {
     $a = array();
@@ -59,6 +61,15 @@ if (preg_match('#^/ripe/organisation/([^/]+)$#', $path, $m)) {
 }
 if (preg_match('#^/ripe/domain/([^/]+)$#', $path, $m)) {
     $d = strtolower(urldecode($m[1]));
+    if ($d == '101.51.198.in-addr.arpa') {
+        $flag = sys_get_temp_dir() . '/ripe-mock-429';
+        if (!file_exists($flag)) {
+            touch($flag);
+            header('Retry-After: 1');
+            answer(429);
+        }
+        unlink($flag);
+    }
     if (!isset($domains[$d])) answer(404);
     answer(200, array(obj('domain', array_merge(array(array('domain', $d)), $domains[$d]))));
 }

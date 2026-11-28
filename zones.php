@@ -1009,7 +1009,7 @@ case "ripestatus":
         if (!ripe_orgs()) {
             jtable_respond(null, 'error', "Add an organisation handle first");
         }
-        set_time_limit(300);  # one request per reverse zone, 8 at a time
+        set_time_limit(300);  # one request per reverse zone, 4 at a time
         $data = ripe_refresh();
         writelog("Fetched RIPE resources: ".count($data['resources'])." prefixes, ".count($data['domains'])." reverse zones");
         jtable_respond(array('fetched' => $data['fetched']), 'single');

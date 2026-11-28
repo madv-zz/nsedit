@@ -7,6 +7,7 @@ services:
     image: nsedit-php:${PHP_VERSION:-8.4}-local
     entrypoint: ["php", "-S", "0.0.0.0:8000", "/mock/router.php"]
     read_only: true
+    tmpfs: [/tmp]  # state of the 429 test in router.php
     healthcheck:
       test: ["CMD", "php", "-r", "exit(@file_get_contents('http://127.0.0.1:8000/ripe/organisation/ORG-EXAMPLE2-RIPE') === false ? 1 : 0);"]
       interval: 5s
