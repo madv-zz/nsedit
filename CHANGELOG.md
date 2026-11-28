@@ -354,6 +354,21 @@ without the fix (except the SOA serial of reverse zones, see below).
   white flash. `css/dark.css` holds the dark colours for jQuery UI, jTable and nsedit's own styles; the light
   theme is unchanged. Covered by the browser test.
 
+## Step 17: RIPE resources
+
+- New **RIPE** screen for admins (#20): enter one or more organisation handles, press **Refresh from RIPE**,
+  and nsedit lists the prefixes the RIPE NCC issued to them (objects with `mnt-by: RIPE-NCC-HM-MNT` or
+  `RIPE-NCC-END-MNT`; an IPv4 range that is not one CIDR block is split up), the reverse zones of each
+  prefix, and per zone whether it is on the server, whether the RIPE Database delegates it (`domain`
+  object) and whether those nameservers match the NS records. **Add** / **Add missing zones** open
+  "Add reverse zones" with the prefixes filled in; **Only problems** hides the zones that are fine.
+- Only the public RIPE Database REST API, no API key. The handles and the fetched data are stored in a new
+  table `settings` in the nsedit database (created automatically in an existing database); the RIPE data
+  is kept until the next **Refresh from RIPE**, the server side is checked live.
+- Tests run against a stand-in for the RIPE Database (`tests/ripe-mock`, documentation address space
+  only), so CI never queries the real RIPE Database: smoke test with `RIPE_MOCK=1`, browser test for the
+  screen.
+
 ## Where it is now
 
 - Runs on PHP 8.4, 8.5 and 8.6 with PowerDNS Authoritative 4.9, 5.0 and 5.1: the smoke test and the
@@ -362,7 +377,7 @@ without the fix (except the SOA serial of reverse zones, see below).
   protected; releases with a checked tarball from v2.0.0 on.
 - Runs on FreeBSD in jails, OpenBSD in a chroot and NetBSD with pkgsrc; reference setups in `contrib/`.
 - Reverse DNS helpers (reverse zones for a prefix, records moved when a zone is split off, PTRs by IP
-  address) and a light and dark theme.
+  address, a check of your RIPE resources and their delegation) and a light and dark theme.
 - jQuery 3.7.1, jQuery UI 1.14.2 and jTable 2.6.0 without known vulnerabilities; jTable itself is
   unmaintained, the browser test guards it.
 - Tested with PowerDNS 4.9, 5.0 and 5.1 (API enabled) on PHP 8.4, 8.5 and 8.6; see Tested versions.

@@ -12,3 +12,8 @@ CREATE TABLE zones (
     owner INTEGER NOT NULL,
     UNIQUE(zone),
     FOREIGN KEY(owner) REFERENCES users(id) ON DELETE CASCADE ON UPDATE CASCADE );
+
+-- settings made in the web interface (JSON values), e.g. the RIPE organisation handles
+CREATE TABLE settings (
+    name VARCHAR PRIMARY KEY,
+    value TEXT NOT NULL);

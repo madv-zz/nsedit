@@ -10,6 +10,7 @@ Runs in the Playwright image, for example:
 Reads NSEDIT_ADMIN_USER / NSEDIT_ADMIN_PASSWORD from .env (never prints them). Fails on every JavaScript
 error, failed request or console error/warning, so a library update that breaks the UI is caught.
 Creates and removes the zones uitest.example. and 113.0.203.in-addr.arpa. and the user uitest@example.com.
+RIPE_MOCK=1 also tests the RIPE screen against the stand-in in tests/ripe-mock (adds and removes ORG-EXAMPLE1-RIPE).
 """
 import os
 import re
@@ -21,6 +22,7 @@ BASE = sys.argv[1] if len(sys.argv) > 1 else 'http://127.0.0.1:8080'
 ZONE = 'uitest.example.'
 REVZONE = '113.0.203.in-addr.arpa.'  # made through 'Add reverse zones' for 203.0.113.0/24
 USER = 'uitest@example.com'
+RIPEORG = 'ORG-EXAMPLE1-RIPE'
 EXPECTED = {'jQuery.fn.jquery': '3.7.1', 'jQuery.ui.version': '1.14.2'}
 
 env = {}
@@ -89,7 +91,7 @@ def child_table(page):
 
 def cleanup(page):
     """Remove leftovers of an earlier run through the API of nsedit itself (same session and csrf token)."""
-    page.evaluate("""async ([zones, user]) => {
+    page.evaluate("""async ([zones, user, org]) => {
         const post = (url, data) => fetch(url, {method: 'POST', body: new URLSearchParams(data),
             headers: {'X-CSRF-Token': window.csrf_token}}).then(r => r.json()).catch(() => null);
         for (const z of zones) await post('zones.php?action=delete', {id: z});
@@ -97,7 +99,8 @@ def cleanup(page):
         for (const u of (users && users.Records) || []) {
             if (u.emailaddress === user) await post('users.php?action=delete', {id: u.id});
         }
-    }""", [[ZONE, REVZONE], USER])
+        await post('zones.php?action=ripeorgdelete', {handle: org});
+    }""", [[ZONE, REVZONE], USER, RIPEORG])
 
 
 def zones(page):
@@ -252,6 +255,44 @@ def logs(page):
     step('logs show the actions')
 
 
+def ripe(page):
+    """RIPE screen: add an organisation, fetch from the (stand-in) RIPE Database, open "Add" for a missing zone."""
+    page.click('#ripeadmin')
+    expect(page.locator('#RipeOrgs')).to_contain_text('No organisations yet')
+    page.click('#RipeOrgs .jtable-toolbar-item-add-record')
+    form = page.locator('.ui-dialog:visible #jtable-create-form')
+    form.locator('#Edit-handle').fill(RIPEORG)
+    dialog_button(page, 'AddRecordDialogSaveButton')
+    expect(page.locator('#RipeOrgs tr.jtable-data-row', has_text='Example Organisation 1')).to_have_count(1)
+    expect(page.locator('.ui-dialog:visible')).to_have_count(0)
+    step('RIPE: add organisation')
+
+    page.locator('#RipeResources .jtable-toolbar-item', has_text='Refresh from RIPE').click()
+    row = page.locator('#RipeResources tr.jtable-data-row', has_text='0.19.198.in-addr.arpa.')
+    expect(row).to_contain_text('Delegated in RIPE, but not on this server')
+    expect(page.locator('#RipeResources .jtable-title-text')).to_contain_text('fetched from RIPE')
+    step('RIPE: refresh shows the reverse zones and their check')
+
+    row.locator('a.ripeaddzone').click()
+    form = page.locator('.ui-dialog:visible #jtable-create-form')
+    expect(form.locator('#Edit-prefixes')).to_have_value('198.19.0.0/24')
+    page.locator('.ui-dialog:visible').get_by_role('button', name='Cancel').click()
+    expect(page.locator('.ui-dialog:visible')).to_have_count(0)
+    step('RIPE: "Add" opens the reverse zones form with the prefix filled in')
+
+    page.locator('#RipeResources .jtable-toolbar-item', has_text='Only problems').click()
+    expect(page.locator('#RipeResources .jtable-toolbar-item', has_text='Show all')).to_have_count(1)
+    expect(row).to_have_count(1)
+    page.locator('#RipeResources .jtable-toolbar-item', has_text='Show all').click()
+    step('RIPE: only problems / show all')
+
+    page.locator('#RipeOrgs tr.jtable-data-row', has_text=RIPEORG).locator('.jtable-delete-command-button').click()
+    dialog_button(page, 'DeleteDialogButton')
+    expect(page.locator('#RipeOrgs tr.jtable-data-row')).to_have_count(0)
+    expect(page.locator('#RipeResources tr.jtable-data-row')).to_have_count(0)
+    step('RIPE: remove organisation')
+
+
 def delete_zone(page):
     page.click('#zoneadmin')
     search_zones(page, '')
@@ -318,6 +359,8 @@ def main():
             reverse_ptr(page)
             users(page)
             logs(page)
+            if os.environ.get('RIPE_MOCK'):
+                ripe(page)
             delete_zone(page)
         except Exception:
             shot = os.environ.get('UI_SCREENSHOT')

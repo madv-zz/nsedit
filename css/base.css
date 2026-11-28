@@ -184,3 +184,12 @@ tr.jtable-data-row td.content {
     min-width: 600px;
     width: 100%;
 }
+
+/* RIPE resources: result of the check per reverse zone */
+.ripeproblem {
+    color: #b00020;
+    font-weight: bold;
+}
+.ripeok {
+    color: #1a7f37;
+}

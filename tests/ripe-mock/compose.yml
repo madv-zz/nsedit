@@ -1,0 +1,18 @@
+# Test stack with a stand-in for the RIPE Database (router.php), for the RIPE part of tests/smoke.py:
+#   docker compose -f docker-compose.yml -f tests/ripe-mock/compose.yml up -d --build --wait
+#   RIPE_MOCK=1 python3 -I tests/smoke.py
+# Paths are relative to the repository root (the directory of the first compose file).
+services:
+  ripe-mock:
+    image: nsedit-php:${PHP_VERSION:-8.4}-local
+    entrypoint: ["php", "-S", "0.0.0.0:8000", "/mock/router.php"]
+    read_only: true
+    healthcheck:
+      test: ["CMD", "php", "-r", "exit(@file_get_contents('http://127.0.0.1:8000/ripe/organisation/ORG-EXAMPLE2-RIPE') === false ? 1 : 0);"]
+      interval: 5s
+    volumes:
+      - ./tests/ripe-mock:/mock:ro
+  nsedit:
+    depends_on: [pdns, ripe-mock]
+    environment:
+      NSEDIT_RIPE_API_URL: http://ripe-mock:8000
