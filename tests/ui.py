@@ -273,7 +273,8 @@ def ripe(page):
     row = page.locator('#RipeResources > .jtable-main-container > table > tbody > tr.jtable-data-row', has_text='198.18.0.0/23')
     expect(row).to_contain_text('2× Not on this server, not delegated in RIPE')
     expect(row.locator('td.onserver')).to_have_text('0 of 2 Add all zones')
-    expect(page.locator('#RipeResources .jtable-title-text').first).to_contain_text('fetched from RIPE')
+    expect(page.locator('#RipeResources .jtable-title-text').first).to_have_text(
+        re.compile(r'fetched from RIPE \d\d-\d\d-\d{4} \d\d:\d\d\)$'))
     step('RIPE: refresh shows one row per prefix with a summary')
 
     row.locator('td.zones').click()

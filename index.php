@@ -1355,11 +1355,18 @@ $(document).ready(function () {
             var t = 'RIPE resources';
             if (data.Result == 'OK') {
                 t += data.Record.fetched
-                    ? ' (fetched from RIPE ' + new Date(data.Record.fetched * 1000).toLocaleString() + ')'
+                    ? ' (fetched from RIPE ' + formatDateTime(new Date(data.Record.fetched * 1000)) + ')'
                     : (data.Record.orgs ? ' (not fetched yet: press "Refresh from RIPE")' : '');
             }
             $('#RipeResources').find('.jtable-title-text').text(t);
         }, 'json');
+    }
+
+    // 28-11-2026 20:13 (day-month-year, 24-hour clock), the same in every browser
+    function formatDateTime(d) {
+        function two(n) { return (n < 10 ? '0' : '') + n; }
+        return two(d.getDate()) + '-' + two(d.getMonth() + 1) + '-' + d.getFullYear()
+            + ' ' + two(d.getHours()) + ':' + two(d.getMinutes());
     }
 
     function displayRipeState(data) {
