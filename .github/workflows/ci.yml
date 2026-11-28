@@ -117,6 +117,10 @@ jobs:
   tests:
     name: tests (php ${{ matrix.php }}, PowerDNS ${{ matrix.pdns }}, browser)
     runs-on: ubuntu-24.04
+    env:
+      # the stack with a stand-in for the RIPE Database; the tests then also cover "RIPE resources"
+      COMPOSE_FILE: docker-compose.yml:tests/ripe-mock/compose.yml
+      RIPE_MOCK: "1"
     strategy:
       fail-fast: false
       matrix:
@@ -150,7 +154,7 @@ jobs:
           if docker compose logs nsedit | grep -E 'PHP (Warning|Notice|Deprecated|Fatal|Parse)'; then exit 1; fi
       - name: browser test (jQuery, jQuery UI, jTable in Chromium)
         run: >-
-          docker run --rm --network host -v "$PWD:/src:ro" -w /src "$PLAYWRIGHT_IMAGE"
+          docker run --rm --network host -e RIPE_MOCK -v "$PWD:/src:ro" -w /src "$PLAYWRIGHT_IMAGE"
           sh -c "pip install -q --break-system-packages --root-user-action=ignore playwright==${PLAYWRIGHT_VERSION}
           && python3 -I tests/ui.py"
       - name: DNS answers from PowerDNS

@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Smoke test for nsedit: runs every action through HTTP against a running instance.
 
-Usage: [KEEP=1] tests/smoke.py [base-url]      (default base-url: http://127.0.0.1:8080)
+Usage: [KEEP=1] [RIPE_MOCK=1] tests/smoke.py [base-url]      (default base-url: http://127.0.0.1:8080)
 
 Reads NSEDIT_ADMIN_USER / NSEDIT_ADMIN_PASSWORD from .env in the repository root and
 never prints them. KEEP=1 leaves the test zones in place, e.g. to query them with dig.
+RIPE_MOCK=1 also tests 'RIPE resources'; the stack must then run with tests/ripe-mock/compose.yml.
 """
 import http.cookiejar
 import ipaddress
@@ -174,6 +175,76 @@ expect('... nothing created, two skipped', rz.get('Record', {}).get('created') =
 for bad in ('198.51.100.5/24', '198.51.100.0/25', '10.0.0.0/7 nonsense', '2001:db8::/129'):
     check('reverse zones refused: ' + bad, a.j('zones.php', 'createreverse', {'prefixes': bad, 'kind': 'Master', 'nameserver[]': NS2}), 'ERROR')
 
+# RIPE resources, against the stand-in in tests/ripe-mock (RIPE_MOCK=1); never the real RIPE Database
+def ripe_rows(client, **data):
+    """The RIPE table: one row per prefix."""
+    return {r['id']: r for r in client.j('zones.php', 'riperesources', data).get('Records', [])}
+
+
+def ripe_zones(client, prefix):
+    """The reverse zones of one prefix (the child table)."""
+    return {r['id']: r for r in client.j('zones.php', 'ripezones', prefix=prefix).get('Records', [])}
+
+
+if os.environ.get('RIPE_MOCK'):
+    for o in a.j('zones.php', 'ripeorgs').get('Records', []):
+        a.j('zones.php', 'ripeorgdelete', {'handle': o['handle']})
+    check('RIPE: refresh refused without organisations', a.j('zones.php', 'riperefresh'), 'ERROR')
+    for bad in ('EXAMPLE1', 'ORG-EXAMPLE1-ARIN', 'ORG-NOPE1-RIPE'):
+        check('RIPE: organisation refused: ' + bad, a.j('zones.php', 'ripeorgadd', {'handle': bad}), 'ERROR')
+    org = check('RIPE: add organisation (lower case is fine)', a.j('zones.php', 'ripeorgadd', {'handle': 'org-example1-ripe'}))
+    expect('... saved upper case, with its name from RIPE', org.get('Record') == {'handle': 'ORG-EXAMPLE1-RIPE', 'name': 'Example Organisation 1'}, org)
+    check('RIPE: same organisation again refused', a.j('zones.php', 'ripeorgadd', {'handle': 'ORG-EXAMPLE1-RIPE'}), 'ERROR')
+    check('RIPE: second organisation, holding nothing', a.j('zones.php', 'ripeorgadd', {'handle': 'ORG-EXAMPLE2-RIPE'}))
+    expect('RIPE: both organisations listed', len(a.j('zones.php', 'ripeorgs').get('Records', [])) == 2)
+    st = check('RIPE: status before the first refresh', a.j('zones.php', 'ripestatus'))
+    expect('... not fetched yet', st.get('Record', {}).get('fetched') == 0, st)
+    check('RIPE: refresh', a.j('zones.php', 'riperefresh'))
+    rows = ripe_rows(a)
+    expect('RIPE: one row per prefix; the assignment without a RIPE NCC maintainer left out', sorted(rows) == sorted([
+        '198.51.100.0/23', '198.18.0.0/23', '198.18.2.0/24', '198.19.0.0/24', '198.19.1.0/25', '2001:db8:100::/47']), sorted(rows))
+    summary = {p: (r['zones'], r['onserver'], r['delegated'], r['state']) for p, r in rows.items()}
+    want_summary = {
+        '198.51.100.0/23': (2, 2, 1, '1× Not delegated in RIPE, 1× OK'),
+        '198.18.0.0/23': (2, 0, 0, '2× Not on this server, not delegated in RIPE'),
+        '198.18.2.0/24': (1, 0, 0, 'Not on this server, not delegated in RIPE'),
+        '198.19.0.0/24': (1, 0, 1, 'Delegated in RIPE, but not on this server'),
+        '2001:db8:100::/47': (2, 2, 2, '1× Nameservers in RIPE differ from the NS records, 1× OK'),
+    }
+    expect('RIPE: summary per prefix', {p: summary[p] for p in want_summary} == want_summary, summary)
+    expect('RIPE: /25 shown as not supported', rows['198.19.1.0/25']['state'].endswith('(RFC 2317), not supported') and rows['198.19.1.0/25']['zones'] == 0,
+           rows['198.19.1.0/25'])
+    expect('RIPE: prefixes of the missing zones, for "Add"', rows['198.18.0.0/23']['missing'] == ['198.18.0.0/24', '198.18.1.0/24'], rows['198.18.0.0/23'])
+    zones = {}
+    for p in rows:
+        zones.update(ripe_zones(a, p))
+    want = {
+        '100.51.198.in-addr.arpa.': 'OK',
+        '101.51.198.in-addr.arpa.': 'Not delegated in RIPE',
+        '0.18.198.in-addr.arpa.': 'Not on this server, not delegated in RIPE',
+        '1.18.198.in-addr.arpa.': 'Not on this server, not delegated in RIPE',
+        '2.18.198.in-addr.arpa.': 'Not on this server, not delegated in RIPE',
+        '0.19.198.in-addr.arpa.': 'Delegated in RIPE, but not on this server',
+        '0.0.1.0.8.b.d.0.1.0.0.2.ip6.arpa.': 'Nameservers in RIPE differ from the NS records',
+        '1.0.1.0.8.b.d.0.1.0.0.2.ip6.arpa.': 'OK',
+    }
+    got = {k: r['state'] for k, r in zones.items() if k in want}
+    expect('RIPE: check per reverse zone (after a 429 from RIPE for one of them)', got == want, got)
+    expect('RIPE: zones of one prefix only', sorted(ripe_zones(a, '198.18.0.0/23')) == ['0.18.198.in-addr.arpa.', '1.18.198.in-addr.arpa.'])
+    expect('RIPE: only problems: every prefix has one', set(ripe_rows(a, problems='1')) == set(rows))
+    st = a.j('zones.php', 'ripestatus').get('Record', {})
+    expect('RIPE: fetch time stored', st.get('fetched', 0) > 0 and st.get('orgs') == 2, st)
+    check('RIPE: add the missing zone that RIPE delegates', a.j('zones.php', 'createreverse', {
+        'prefixes': rows['198.19.0.0/24']['missing'][0], 'kind': 'Master', 'nameserver[]': NS2}))
+    expect('... now OK without a new refresh (server side is live)', ripe_rows(a).get('198.19.0.0/24', {}).get('state') == 'OK')
+    expect('... and no longer in "only problems"', '198.19.0.0/24' not in ripe_rows(a, problems='1'))
+    check('delete zone 0.19.198.in-addr.arpa.', a.j('zones.php', 'delete', {'id': '0.19.198.in-addr.arpa.'}))
+    check('RIPE: remove organisation', a.j('zones.php', 'ripeorgdelete', {'handle': 'ORG-EXAMPLE1-RIPE'}))
+    expect('... its prefixes are no longer shown', ripe_rows(a) == {})
+    check('RIPE: remove the other organisation', a.j('zones.php', 'ripeorgdelete', {'handle': 'ORG-EXAMPLE2-RIPE'}))
+else:
+    print('skip RIPE resources (needs RIPE_MOCK=1 and the stack from tests/ripe-mock/compose.yml)')
+
 # move records from the parent zone when a zone is split off
 def ptr_label(ip, zone):
     return ipaddress.ip_address(ip).reverse_pointer[:-len(zone)]
@@ -219,6 +290,9 @@ check('customer: edit other zone refused', k.j('zones.php', 'createrecord', {'na
 check('customer: users.php refused', k.j('users.php', 'list'), 'ERROR')
 check('customer: create zone refused', k.j('zones.php', 'create', {'name': 'no.example.', 'kind': 'Master'}), 'ERROR')
 check('customer: reverse zones refused', k.j('zones.php', 'createreverse', {'prefixes': '203.0.113.0/24', 'kind': 'Master', 'nameserver[]': ['ns1.example.com.']}), 'ERROR')
+for act in ('ripeorgs', 'riperesources', 'ripezones', 'riperefresh'):
+    check('customer: RIPE ' + act + ' refused', k.j('zones.php', act), 'ERROR')
+check('customer: add RIPE organisation refused', k.j('zones.php', 'ripeorgadd', {'handle': 'ORG-EXAMPLE1-RIPE'}), 'ERROR')
 check('customer: clone zone refused', k.j('zones.php', 'clone', {'sourcename': CLONE, 'destname': 'no.example', 'kind': 'Master'}), 'ERROR')
 good = k.csrf
 k.csrf = 'wrong'

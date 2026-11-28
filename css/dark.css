@@ -275,3 +275,10 @@ html[data-theme="dark"] .ui-widget-overlay {
     background: #000000;
     opacity: .5;
 }
+
+html[data-theme="dark"] .ripeproblem {
+    color: #ff6b6b;
+}
+html[data-theme="dark"] .ripeok {
+    color: #5fd068;
+}

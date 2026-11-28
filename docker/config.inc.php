@@ -41,5 +41,9 @@ $defaults['ns'][1] = nsedit_env('NSEDIT_NS2', 'ns2.example.com.');
 $defaults['ttl']   = (int) nsedit_env('NSEDIT_DEFAULT_TTL', '3600');
 $defaults['disabled'] = false;
 
+# RIPE Database REST API; only set for tests (tests/ripe-mock). The organisation handles are
+# entered in the web interface (menu RIPE), not here.
+$ripe_api_url = nsedit_env('NSEDIT_RIPE_API_URL', '');
+
 $menutype = 'horizontal';
 $logo = 'img/nsedit.svg';

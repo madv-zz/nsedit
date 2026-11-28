@@ -5,6 +5,7 @@ include_once('includes/session.inc.php');
 include_once('includes/misc.inc.php');
 include_once('includes/class/PdnsApi.php');
 include_once('includes/class/Zone.php');
+include_once('includes/ripe.inc.php');
 
 if (!is_csrf_safe()) {
     header('Location: ./index.php');
@@ -415,6 +416,111 @@ function remove_old_ptr_record($api, $ip, $hostname) {
     } catch (Exception $e) {
         writelog("Could not remove old PTR $revname -> $hostname: ".$e->getMessage());
     }
+}
+
+# One row per reverse zone, combining the stored RIPE data with the zones on the server right
+# now; a prefix that cannot have reverse zones (IPv4 longer than /24) gives one row without zone.
+# $prefix limits it to the zones of that prefix.
+function ripe_zone_rows($api, $data, $prefix = null) {
+    $orgs = ripe_orgs();
+    $existing = array();
+    foreach ($api->listzones() as $z) {
+        $existing[$z['name']] = $z['id'];
+    }
+    $rows = array();
+    foreach ($data['resources'] ?? array() as $res) {
+        if (!isset($orgs[$res['org']])) {
+            continue;  # organisation removed since the last refresh
+        }
+        if ($prefix !== null && $res['prefix'] !== $prefix) {
+            continue;
+        }
+        $base = array('org' => $res['org'], 'prefix' => $res['prefix'], 'status' => $res['status'], 'netname' => $res['netname']);
+        if ($res['error'] !== '') {
+            $rows[] = $base + array('id' => $res['prefix'], 'zone' => '', 'zoneprefix' => '', 'onserver' => false,
+                'ripens' => '', 'serverns' => '', 'state' => ucfirst(preg_replace('#^[^ ]+: #', '', $res['error'])), 'problem' => true);
+            continue;
+        }
+        foreach ($res['zones'] as $zone) {
+            $ripens = $data['domains'][$zone] ?? null;
+            $onserver = isset($existing[$zone]);
+            $serverns = array();
+            if ($onserver) {
+                $z = new Zone();
+                $z->parse($api->loadzone($existing[$zone]));
+                $rrset = $z->getRRSet($zone, 'NS');
+                foreach ($rrset === false ? array() : $rrset->records as $r) {
+                    $serverns[] = ns_normalise($r->content);
+                }
+                sort($serverns);
+            }
+            if ($ripens !== null) {
+                sort($ripens);
+            }
+            if ($ripens === null) {
+                $state = 'RIPE lookup failed, refresh to try again';
+            } elseif (!$onserver) {
+                $state = $ripens ? 'Delegated in RIPE, but not on this server' : 'Not on this server, not delegated in RIPE';
+            } elseif (!$ripens) {
+                $state = 'Not delegated in RIPE';
+            } elseif ($ripens != $serverns) {
+                $state = 'Nameservers in RIPE differ from the NS records';
+            } else {
+                $state = 'OK';
+            }
+            $rows[] = $base + array('id' => $zone, 'zone' => $zone, 'zoneprefix' => reverse_zone_prefix($zone),
+                'onserver' => $onserver, 'ripens' => implode(' ', $ripens ?? array()), 'serverns' => implode(' ', $serverns),
+                'state' => $state, 'problem' => $state != 'OK');
+        }
+    }
+    return $rows;
+}
+
+# The rows of the "RIPE resources" table: one per prefix, with a summary of its reverse zones
+# (the zones themselves are in ripe_zone_rows). $onlyproblems leaves out the prefixes that are fine.
+function ripe_prefix_rows($api, $data, $onlyproblems) {
+    $byprefix = array();
+    foreach (ripe_zone_rows($api, $data) as $z) {
+        $byprefix[$z['prefix']][] = $z;
+    }
+    $rows = array();
+    foreach ($byprefix as $prefix => $zones) {
+        $count = $onserver = $delegated = 0;
+        $missing = $states = array();
+        $problem = false;
+        foreach ($zones as $z) {
+            if ($z['zone'] !== '') {
+                $count++;
+                $onserver += $z['onserver'] ? 1 : 0;
+                $delegated += $z['ripens'] !== '' ? 1 : 0;
+                if (!$z['onserver']) {
+                    $missing[] = $z['zoneprefix'];
+                }
+            }
+            $states[$z['state']] = ($states[$z['state']] ?? 0) + 1;
+            $problem = $problem || $z['problem'];
+        }
+        # "OK", or e.g. "6× Not delegated in RIPE, 2× OK": problems first, most frequent first;
+        # a single zone without the count
+        $ok = $states['OK'] ?? 0;
+        unset($states['OK']);
+        arsort($states);
+        if ($ok) {
+            $states['OK'] = $ok;
+        }
+        $parts = array();
+        foreach ($states as $state => $n) {
+            $parts[] = ($count > 1 ? "{$n}× " : '') . $state;
+        }
+        if ($onlyproblems && !$problem) {
+            continue;
+        }
+        $rows[] = array('id' => $prefix, 'org' => $zones[0]['org'], 'prefix' => $prefix,
+            'status' => $zones[0]['status'], 'netname' => $zones[0]['netname'], 'zones' => $count,
+            'onserver' => $onserver, 'delegated' => $delegated, 'missing' => $missing,
+            'state' => $problem ? implode(', ', $parts) : 'OK', 'problem' => $problem);
+    }
+    return $rows;
 }
 
 function post_ttl() {
@@ -902,6 +1008,68 @@ case "createreverse":
     }
     jtable_respond(array('id' => '', 'prefixes' => implode(' ', $prefixes),
         'created' => $created, 'skipped' => $skipped, 'failed' => $failed, 'moved' => $moved), 'single');
+    break;
+
+case "ripeorgs":
+case "ripeorgadd":
+case "ripeorgdelete":
+case "riperesources":
+case "riperefresh":
+case "ripestatus":
+case "ripezones":
+    # RIPE resources and their reverse zones (admin only), see includes/ripe.inc.php
+    if (!is_adminuser()) {
+        jtable_respond(null, 'error', "Only admins can see RIPE resources");
+    }
+    if ($action == "ripeorgs") {
+        $ret = array();
+        foreach (ripe_orgs() as $handle => $name) {
+            $ret[] = array('handle' => $handle, 'name' => $name);
+        }
+        jtable_respond($ret);
+    } elseif ($action == "ripeorgadd") {
+        $handle = strtoupper(trim($_POST['handle'] ?? ''));
+        if (!ripe_valid_handle($handle)) {
+            jtable_respond(null, 'error', "Give an organisation handle like ORG-EXAMPLE1-RIPE");
+        }
+        $orgs = ripe_orgs();
+        if (isset($orgs[$handle])) {
+            jtable_respond(null, 'error', "$handle is already in the list");
+        }
+        $name = ripe_org_name($handle);
+        if ($name === false) {
+            jtable_respond(null, 'error', "$handle does not exist in the RIPE Database");
+        }
+        $orgs[$handle] = $name;
+        setting_set('ripe_orgs', $orgs);
+        writelog("Added RIPE organisation $handle");
+        jtable_respond(array('handle' => $handle, 'name' => $name), 'single');
+    } elseif ($action == "ripeorgdelete") {
+        $handle = $_POST['handle'] ?? '';
+        $orgs = ripe_orgs();
+        unset($orgs[$handle]);
+        setting_set('ripe_orgs', $orgs);
+        if (!$orgs) {
+            setting_set('ripe_data', array());  # nothing left to show
+        }
+        writelog("Removed RIPE organisation $handle");
+        jtable_respond(null, 'delete');
+    } elseif ($action == "riperefresh") {
+        if (!ripe_orgs()) {
+            jtable_respond(null, 'error', "Add an organisation handle first");
+        }
+        set_time_limit(300);  # one request per reverse zone, 4 at a time
+        $data = ripe_refresh();
+        writelog("Fetched RIPE resources: ".count($data['resources'])." prefixes, ".count($data['domains'])." reverse zones");
+        jtable_respond(array('fetched' => $data['fetched']), 'single');
+    } elseif ($action == "ripestatus") {
+        $data = setting_get('ripe_data', array());
+        jtable_respond(array('fetched' => $data['fetched'] ?? 0, 'orgs' => count(ripe_orgs())), 'single');
+    } elseif ($action == "ripezones") {
+        jtable_respond(ripe_zone_rows($api, setting_get('ripe_data', array()), (string) ($_GET['prefix'] ?? '')));
+    } else {
+        jtable_respond(ripe_prefix_rows($api, setting_get('ripe_data', array()), !empty($_POST['problems'])));
+    }
     break;
 
 case "gettemplatenameservers":

@@ -176,6 +176,7 @@ if ($blocklogin === TRUE) {
             <?php if (is_adminuser()) { ?>
                 <li><a href="#" id="useradmin">Users</a></li>
                 <li><a href="#" id="logadmin">Logs</a></li>
+                <li><a href="#" id="ripeadmin">RIPE</a></li>
             <?php } ?>
             <li><a href="#" id="aboutme">About me</a></li>
             <li><a href="#" id="themetoggle">Theme: auto</a></li>
@@ -225,6 +226,10 @@ if ($blocklogin === TRUE) {
         <?php } else { ?>
         <input type="hidden" id="logfile" value="">
         <?php } ?>
+    </div>
+    <div id="ripe">
+        <div class="tables" id="RipeOrgs"></div>
+        <div class="tables" id="RipeResources"></div>
     </div>
     <?php } ?>
 
@@ -1051,6 +1056,7 @@ $(document).ready(function () {
                 buttons: { Close: function() { $(this).dialog('close'); } }
             });
             $("#MasterZones").jtable('load');
+            if ($('#ripe').is(':visible')) loadRipeResources();
         }
     });
     <?php } ?>
@@ -1085,40 +1091,36 @@ $(document).ready(function () {
     });
 
     <?php if (is_adminuser()) { ?>
-    $('#logs').hide();
-    $('#Users').hide();
-    $('#AboutMe').hide();
+    // one panel at a time: Zones, Users, Logs, RIPE or About me
+    function showPanel(panel) {
+        $('#logs, #Users, #ripe, #AboutMe, #MasterZones, #SlaveZones').hide();
+        if (panel == 'zones') {
+            $('#MasterZones, #SlaveZones').show();
+        } else {
+            $(panel).show();
+        }
+    }
+    showPanel('zones');
     $('#aboutme').click(function () {
-        $('#logs').hide();
-        $('#Users').hide();
-        $('#MasterZones').hide();
-        $('#SlaveZones').hide();
-        $('#AboutMe').show();
+        showPanel('#AboutMe');
     });
     $('#useradmin').click(function () {
-        $('#logs').hide();
-        $('#MasterZones').hide();
-        $('#SlaveZones').hide();
-        $('#AboutMe').hide();
         $('#Users').jtable('load');
-        $('#Users').show();
+        showPanel('#Users');
     });
     $('#zoneadmin').click(function () {
-        $('#logs').hide();
-        $('#Users').hide();
-        $('#AboutMe').hide();
-        $('#MasterZones').show();
-        $('#SlaveZones').show();
+        showPanel('zones');
     });
     $('#logadmin').click(function () {
-        $('#Users').hide();
-        $('#AboutMe').hide();
-        $('#MasterZones').hide();
-        $('#SlaveZones').hide();
         $('#Logs').jtable('load', {
             logfile: $('#logfile').val()
         });
-        $('#logs').show();
+        showPanel('#logs');
+    });
+    $('#ripeadmin').click(function () {
+        $('#RipeOrgs').jtable('load');
+        loadRipeResources();
+        showPanel('#ripe');
     });
     $('#Users').jtable({
         title: 'Users',
@@ -1307,6 +1309,227 @@ $(document).ready(function () {
                 title: 'Timestamp',
                 width: '10%',
                 display: displayContent('timestamp')
+            }
+        }
+    });
+
+    // RIPE: organisation handles (stored in the nsedit database) and the reverse zones of their prefixes
+    $('#RipeOrgs').jtable({
+        title: 'RIPE organisations',
+        actions: {
+            listAction: 'zones.php?action=ripeorgs',
+            createAction: 'zones.php?action=ripeorgadd',
+            deleteAction: 'zones.php?action=ripeorgdelete'
+        },
+        messages: {
+            addNewRecord: 'Add organisation',
+            noDataAvailable: 'No organisations yet. Add the handle of your organisation object, e.g. ORG-EXAMPLE1-RIPE.',
+            deleteConfirmation: 'This organisation will be removed from the list. Are you sure?'
+        },
+        fields: {
+            handle: {
+                key: true,
+                create: true,
+                title: 'Organisation handle',
+                inputClass: 'handle',
+                listClass: 'handle',
+                display: displayContent('handle')
+            },
+            name: {
+                title: 'Name in the RIPE Database',
+                create: false,
+                listClass: 'name',
+                display: displayContent('name')
+            }
+        },
+        recordAdded: function() { loadRipeResources(); },
+        recordDeleted: function() { loadRipeResources(); }
+    });
+
+    var ripeOnlyProblems = false;
+    var ripeRecords = [];
+
+    function loadRipeResources() {
+        $('#RipeResources').jtable('load', ripeOnlyProblems ? {problems: 1} : {});
+        $.post('zones.php?action=ripestatus', function(data) {
+            var t = 'RIPE resources';
+            if (data.Result == 'OK') {
+                t += data.Record.fetched
+                    ? ' (fetched from RIPE ' + new Date(data.Record.fetched * 1000).toLocaleString() + ')'
+                    : (data.Record.orgs ? ' (not fetched yet: press "Refresh from RIPE")' : '');
+            }
+            $('#RipeResources').find('.jtable-title-text').text(t);
+        }, 'json');
+    }
+
+    function displayRipeState(data) {
+        return $('<span>').addClass(data.record.problem ? 'ripeproblem' : 'ripeok').text(data.record.state);
+    }
+
+    // open the "Add reverse zones" form with these prefixes filled in
+    function addReverseZones(prefixes) {
+        $('#ReverseZones').jtable('showCreateForm');
+        $('textarea.prefixes').val(prefixes.join('\n'));
+    }
+
+    $('#RipeResources').jtable({
+        title: 'RIPE resources',
+        actions: {
+            listAction: 'zones.php?action=riperesources'
+        },
+        messages: {
+            noDataAvailable: 'No RIPE data. Add an organisation above and press "Refresh from RIPE".'
+        },
+        toolbar: {
+            items: [
+                {
+                    text: 'Refresh from RIPE',
+                    cssClass: 'riperefresh',
+                    click: function() {
+                        var $title = $('#RipeResources').find('.jtable-title-text');
+                        $title.text('RIPE resources (fetching from the RIPE Database...)');
+                        $.post('zones.php?action=riperefresh', function(data) {
+                            if (data.Result != 'OK') {
+                                $title.text('RIPE resources');
+                                $('<div>').text(data.Message).dialog({modal: true, title: 'Refresh from RIPE',
+                                    buttons: { Close: function() { $(this).dialog('close'); } }});
+                            }
+                            loadRipeResources();
+                        }, 'json');
+                    }
+                },
+                {
+                    text: 'Add missing zones',
+                    cssClass: 'ripeaddmissing',
+                    click: function() {
+                        var missing = [];
+                        ripeRecords.forEach(function(r) { missing = missing.concat(r.missing); });
+                        if (missing.length) addReverseZones(missing);
+                    }
+                },
+                {
+                    text: 'Only problems',
+                    cssClass: 'ripeproblems',
+                    click: function() {
+                        ripeOnlyProblems = !ripeOnlyProblems;
+                        $('#RipeResources .ripeproblems .jtable-toolbar-item-text').text(ripeOnlyProblems ? 'Show all' : 'Only problems');
+                        loadRipeResources();
+                    }
+                }
+            ]
+        },
+        recordsLoaded: function(event, data) {
+            ripeRecords = data.records;
+        },
+        // click a prefix to see its reverse zones
+        selecting: true,
+        selectOnRowClick: true,
+        selectionChanged: function () {
+            $('#RipeResources').jtable('selectedRows').each(function () {
+                var res = $(this).data('record');
+                if (!res.zones) return;  // no reverse zones (IPv4 longer than /24)
+                $('#RipeResources').jtable('openChildTable', $(this).closest('tr'), {
+                    title: 'Reverse zones of ' + res.prefix,
+                    actions: {
+                        listAction: 'zones.php?action=ripezones&prefix=' + encodeURIComponent(res.prefix)
+                    },
+                    fields: {
+                        id: {
+                            key: true,
+                            type: 'hidden'
+                        },
+                        zone: {
+                            title: 'Reverse zone',
+                            listClass: 'zone',
+                            display: displayContent('zone')
+                        },
+                        onserver: {
+                            title: 'On this server',
+                            listClass: 'onserver',
+                            display: function(data) {
+                                if (data.record.onserver) return 'Yes';
+                                var $add = $('<a href="#" class="ripeaddzone">').text('Add').click(function(e) {
+                                    e.preventDefault();
+                                    e.stopPropagation();
+                                    addReverseZones([data.record.zoneprefix]);
+                                });
+                                return $('<span>').text('No ').append($add);
+                            }
+                        },
+                        ripens: {
+                            title: 'Nameservers in RIPE',
+                            listClass: 'ripens',
+                            display: displayContent('ripens')
+                        },
+                        serverns: {
+                            title: 'NS records on this server',
+                            listClass: 'serverns',
+                            display: displayContent('serverns')
+                        },
+                        state: {
+                            title: 'Check',
+                            listClass: 'state',
+                            display: displayRipeState
+                        }
+                    }
+                }, function(data) {
+                    data.childTable.jtable('load');
+                });
+            });
+        },
+        fields: {
+            id: {
+                key: true,
+                type: 'hidden'
+            },
+            prefix: {
+                title: 'Prefix',
+                listClass: 'prefix',
+                display: function(data) {
+                    return $('<span>').text(data.record.prefix).attr('title', data.record.org + ' ' + data.record.netname);
+                }
+            },
+            status: {
+                title: 'Status in RIPE',
+                listClass: 'status',
+                display: displayContent('status')
+            },
+            zones: {
+                title: 'Reverse zones',
+                listClass: 'zones',
+                display: function(data) {
+                    var n = data.record.zones;
+                    return n ? $('<span class="clickme">').text(n + (n == 1 ? ' zone' : ' zones')) : '';
+                }
+            },
+            onserver: {
+                title: 'On this server',
+                listClass: 'onserver',
+                display: function(data) {
+                    var r = data.record;
+                    if (!r.zones) return '';
+                    var $out = $('<span>').text(r.onserver + ' of ' + r.zones + ' ');
+                    if (r.missing.length) {
+                        $out.append($('<a href="#" class="ripeaddzone">').text('Add ' + r.missing.length).click(function(e) {
+                            e.preventDefault();
+                            e.stopPropagation();  // do not open the zones as well
+                            addReverseZones(r.missing);
+                        }));
+                    }
+                    return $out;
+                }
+            },
+            delegated: {
+                title: 'Delegated in RIPE',
+                listClass: 'delegated',
+                display: function(data) {
+                    return data.record.zones ? data.record.delegated + ' of ' + data.record.zones : '';
+                }
+            },
+            state: {
+                title: 'Check',
+                listClass: 'state',
+                display: displayRipeState
             }
         }
     });

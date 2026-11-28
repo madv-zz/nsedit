@@ -13,6 +13,8 @@ Main changes compared to upstream (details in [CHANGELOG.md](CHANGELOG.md)):
 * Security fixes: access check on every zone action, CSRF on the password form, escaping; current jQuery and jQuery UI.
 * Reverse DNS helpers: add the reverse zones for a prefix in one go, move records when a zone is split off,
   and add PTR records by IP address (see [Features](#features)).
+* RIPE resources: which prefixes the RIPE NCC issued to your organisation, and whether their reverse zones
+  are on the server and delegated in the RIPE Database (see [RIPE resources](#ripe-resources)).
 * Light and dark theme.
 * Tested on FreeBSD, OpenBSD and NetBSD, with reference setups in `contrib/` (see [below](#freebsd-openbsd-and-netbsd)).
 * Docker Compose stack (PowerDNS + nsedit), a smoke test and a browser test.
@@ -42,7 +44,10 @@ older PowerDNS: `docker compose down -v`).
 
 Test a running instance with `python3 tests/smoke.py` (it creates and removes
 `*.example.` test zones, so don't run it against production). PHP warnings and
-deprecations end up in `docker compose logs nsedit`.
+deprecations end up in `docker compose logs nsedit`. To also test [RIPE resources](#ripe-resources)
+against a stand-in for the RIPE Database (never the real one), start the stack with
+`docker compose -f docker-compose.yml -f tests/ripe-mock/compose.yml up -d --build` and run
+`RIPE_MOCK=1 python3 tests/smoke.py`.
 
 What is nsedit?
 ===============
@@ -60,11 +65,32 @@ Features
 * Add all reverse zones for an IPv4/IPv6 prefix in one go (e.g. 192.0.2.0/22 gives four /24 zones)
 * When a zone is split off (e.g. a customer's /56 inside a /32), move its records out of the parent zone
 * Add a PTR record by typing the IP address and the hostname (no in-addr.arpa/ip6.arpa name needed)
+* RIPE resources: the prefixes of your organisation in the RIPE Database, with a check per reverse zone
 * Show the DNSsec details of a zone
 * Multiple user support
 * Allow logging of all actions in NSEdit, including exporting the log in JSON-format
 * Light and dark theme: follows the system setting, or chosen by hand with the Theme button (per browser)
 * [experimental] nsedit API, to create zones from another system
+
+RIPE resources
+==============
+Admins find this under **RIPE** in the menu. Add the handle of your organisation object in the RIPE
+Database (e.g. `ORG-EXAMPLE1-RIPE`; several are allowed) and press **Refresh from RIPE**. nsedit then
+shows every prefix the RIPE NCC issued to those organisations (allocations and PI assignments; the
+assignments you made yourself are left out), one row per prefix with a summary: how many of its reverse
+zones are on this server and delegated in the RIPE Database, and what is wrong (e.g. "6× Not delegated in
+RIPE"). Click a prefix to see its reverse zones, and per zone:
+
+* whether the zone is on this server (if not, **Add** opens "Add reverse zones" with the prefix filled in;
+  **Add 3** on the prefix row and **Add missing zones** do this for several at once),
+* whether the RIPE Database delegates it (a `domain` object) and to which nameservers,
+* whether those nameservers match the NS records of the zone.
+
+It only uses the public [RIPE Database REST API](https://docs.db.ripe.net/), so no API key is needed. The
+handles are stored in the nsedit database, not in the configuration. What nsedit fetched from RIPE is kept
+until you press **Refresh from RIPE** again; whether a zone is on the server is always checked live.
+**Only problems** hides the prefixes that are fine. IPv4 prefixes longer than /24 (RFC 2317) are listed but
+not checked. nsedit does not change anything in the RIPE Database.
 
 User support
 ============
@@ -100,7 +126,7 @@ CI runs on every pull request, on `master` and weekly, each check as its own job
 | `quality` | PHPStan level 5 (existing findings in `phpstan-baseline.neon`), ruff on the Python scripts |
 | `bandit` | unsafe code in the Python scripts |
 | `docker-config` | trivy config on the Dockerfiles and compose file |
-| `tests` | Docker stack on PHP 8.4, 8.5 and 8.6 × PowerDNS 4.9, 5.0 and 5.1: `tests/smoke.py`, browser test `tests/ui.py` (Playwright/Chromium, fails on any JavaScript error or console warning), no PHP warnings, DNS answers, internal files not served |
+| `tests` | Docker stack on PHP 8.4, 8.5 and 8.6 × PowerDNS 4.9, 5.0 and 5.1, with a stand-in for the RIPE Database (`tests/ripe-mock`): `tests/smoke.py`, browser test `tests/ui.py` (Playwright/Chromium, fails on any JavaScript error or console warning), no PHP warnings, DNS answers, internal files not served |
 | `docker-images` | trivy image (CRITICAL) on the built images |
 | `check` | sums up the jobs above; required for merging |
 
