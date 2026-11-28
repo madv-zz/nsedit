@@ -193,3 +193,9 @@ tr.jtable-data-row td.content {
 .ripeok {
     color: #1a7f37;
 }
+/* on the selected (blue) row the colours above would be hard to read */
+tr.jtable-row-selected .ripeproblem,
+tr.jtable-row-selected .ripeok,
+tr.jtable-row-selected a.ripeaddzone {
+    color: inherit;
+}

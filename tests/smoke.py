@@ -177,7 +177,13 @@ for bad in ('198.51.100.5/24', '198.51.100.0/25', '10.0.0.0/7 nonsense', '2001:d
 
 # RIPE resources, against the stand-in in tests/ripe-mock (RIPE_MOCK=1); never the real RIPE Database
 def ripe_rows(client, **data):
+    """The RIPE table: one row per prefix."""
     return {r['id']: r for r in client.j('zones.php', 'riperesources', data).get('Records', [])}
+
+
+def ripe_zones(client, prefix):
+    """The reverse zones of one prefix (the child table)."""
+    return {r['id']: r for r in client.j('zones.php', 'ripezones', prefix=prefix).get('Records', [])}
 
 
 if os.environ.get('RIPE_MOCK'):
@@ -195,6 +201,23 @@ if os.environ.get('RIPE_MOCK'):
     expect('... not fetched yet', st.get('Record', {}).get('fetched') == 0, st)
     check('RIPE: refresh', a.j('zones.php', 'riperefresh'))
     rows = ripe_rows(a)
+    expect('RIPE: one row per prefix; the assignment without a RIPE NCC maintainer left out', sorted(rows) == sorted([
+        '198.51.100.0/23', '198.18.0.0/23', '198.18.2.0/24', '198.19.0.0/24', '198.19.1.0/25', '2001:db8:100::/47']), sorted(rows))
+    summary = {p: (r['zones'], r['onserver'], r['delegated'], r['state']) for p, r in rows.items()}
+    want_summary = {
+        '198.51.100.0/23': (2, 2, 1, '1× Not delegated in RIPE, 1× OK'),
+        '198.18.0.0/23': (2, 0, 0, '2× Not on this server, not delegated in RIPE'),
+        '198.18.2.0/24': (1, 0, 0, 'Not on this server, not delegated in RIPE'),
+        '198.19.0.0/24': (1, 0, 1, 'Delegated in RIPE, but not on this server'),
+        '2001:db8:100::/47': (2, 2, 2, '1× Nameservers in RIPE differ from the NS records, 1× OK'),
+    }
+    expect('RIPE: summary per prefix', {p: summary[p] for p in want_summary} == want_summary, summary)
+    expect('RIPE: /25 shown as not supported', rows['198.19.1.0/25']['state'].endswith('(RFC 2317), not supported') and rows['198.19.1.0/25']['zones'] == 0,
+           rows['198.19.1.0/25'])
+    expect('RIPE: prefixes of the missing zones, for "Add"', rows['198.18.0.0/23']['missing'] == ['198.18.0.0/24', '198.18.1.0/24'], rows['198.18.0.0/23'])
+    zones = {}
+    for p in rows:
+        zones.update(ripe_zones(a, p))
     want = {
         '100.51.198.in-addr.arpa.': 'OK',
         '101.51.198.in-addr.arpa.': 'Not delegated in RIPE',
@@ -205,17 +228,16 @@ if os.environ.get('RIPE_MOCK'):
         '0.0.1.0.8.b.d.0.1.0.0.2.ip6.arpa.': 'Nameservers in RIPE differ from the NS records',
         '1.0.1.0.8.b.d.0.1.0.0.2.ip6.arpa.': 'OK',
     }
-    got = {k: r['state'] for k, r in rows.items() if k in want}
-    expect('RIPE: check per reverse zone', got == want, got)
-    expect('RIPE: /25 shown as not supported', rows.get('198.19.1.0/25', {}).get('state', '').endswith('(RFC 2317), not supported'), rows.get('198.19.1.0/25'))
-    expect('RIPE: assignment without a RIPE NCC maintainer left out', len(rows) == len(want) + 1, sorted(rows))
-    expect('RIPE: prefix of a missing zone, for "Add"', rows['2.18.198.in-addr.arpa.']['zoneprefix'] == '198.18.2.0/24', rows['2.18.198.in-addr.arpa.'])
-    expect('RIPE: only problems', set(ripe_rows(a, problems='1')) == set(rows) - {'100.51.198.in-addr.arpa.', '1.0.1.0.8.b.d.0.1.0.0.2.ip6.arpa.'})
+    got = {k: r['state'] for k, r in zones.items() if k in want}
+    expect('RIPE: check per reverse zone (after a 429 from RIPE for one of them)', got == want, got)
+    expect('RIPE: zones of one prefix only', sorted(ripe_zones(a, '198.18.0.0/23')) == ['0.18.198.in-addr.arpa.', '1.18.198.in-addr.arpa.'])
+    expect('RIPE: only problems: every prefix has one', set(ripe_rows(a, problems='1')) == set(rows))
     st = a.j('zones.php', 'ripestatus').get('Record', {})
     expect('RIPE: fetch time stored', st.get('fetched', 0) > 0 and st.get('orgs') == 2, st)
-    rz = check('RIPE: add the missing zone that RIPE delegates', a.j('zones.php', 'createreverse', {
-        'prefixes': rows['0.19.198.in-addr.arpa.']['zoneprefix'], 'kind': 'Master', 'nameserver[]': NS2}))
-    expect('... now OK without a new refresh (server side is live)', ripe_rows(a).get('0.19.198.in-addr.arpa.', {}).get('state') == 'OK')
+    check('RIPE: add the missing zone that RIPE delegates', a.j('zones.php', 'createreverse', {
+        'prefixes': rows['198.19.0.0/24']['missing'][0], 'kind': 'Master', 'nameserver[]': NS2}))
+    expect('... now OK without a new refresh (server side is live)', ripe_rows(a).get('198.19.0.0/24', {}).get('state') == 'OK')
+    expect('... and no longer in "only problems"', '198.19.0.0/24' not in ripe_rows(a, problems='1'))
     check('delete zone 0.19.198.in-addr.arpa.', a.j('zones.php', 'delete', {'id': '0.19.198.in-addr.arpa.'}))
     check('RIPE: remove organisation', a.j('zones.php', 'ripeorgdelete', {'handle': 'ORG-EXAMPLE1-RIPE'}))
     expect('... its prefixes are no longer shown', ripe_rows(a) == {})
@@ -268,7 +290,7 @@ check('customer: edit other zone refused', k.j('zones.php', 'createrecord', {'na
 check('customer: users.php refused', k.j('users.php', 'list'), 'ERROR')
 check('customer: create zone refused', k.j('zones.php', 'create', {'name': 'no.example.', 'kind': 'Master'}), 'ERROR')
 check('customer: reverse zones refused', k.j('zones.php', 'createreverse', {'prefixes': '203.0.113.0/24', 'kind': 'Master', 'nameserver[]': ['ns1.example.com.']}), 'ERROR')
-for act in ('ripeorgs', 'riperesources', 'riperefresh'):
+for act in ('ripeorgs', 'riperesources', 'ripezones', 'riperefresh'):
     check('customer: RIPE ' + act + ' refused', k.j('zones.php', act), 'ERROR')
 check('customer: add RIPE organisation refused', k.j('zones.php', 'ripeorgadd', {'handle': 'ORG-EXAMPLE1-RIPE'}), 'ERROR')
 check('customer: clone zone refused', k.j('zones.php', 'clone', {'sourcename': CLONE, 'destname': 'no.example', 'kind': 'Master'}), 'ERROR')

@@ -77,17 +77,19 @@ RIPE resources
 Admins find this under **RIPE** in the menu. Add the handle of your organisation object in the RIPE
 Database (e.g. `ORG-EXAMPLE1-RIPE`; several are allowed) and press **Refresh from RIPE**. nsedit then
 shows every prefix the RIPE NCC issued to those organisations (allocations and PI assignments; the
-assignments you made yourself are left out), the reverse zones that cover each prefix, and per zone:
+assignments you made yourself are left out), one row per prefix with a summary: how many of its reverse
+zones are on this server and delegated in the RIPE Database, and what is wrong (e.g. "6× Not delegated in
+RIPE"). Click a prefix to see its reverse zones, and per zone:
 
 * whether the zone is on this server (if not, **Add** opens "Add reverse zones" with the prefix filled in;
-  **Add missing zones** does this for all of them),
+  **Add 3** on the prefix row and **Add missing zones** do this for several at once),
 * whether the RIPE Database delegates it (a `domain` object) and to which nameservers,
 * whether those nameservers match the NS records of the zone.
 
 It only uses the public [RIPE Database REST API](https://docs.db.ripe.net/), so no API key is needed. The
 handles are stored in the nsedit database, not in the configuration. What nsedit fetched from RIPE is kept
 until you press **Refresh from RIPE** again; whether a zone is on the server is always checked live.
-**Only problems** hides the zones that are fine. IPv4 prefixes longer than /24 (RFC 2317) are listed but
+**Only problems** hides the prefixes that are fine. IPv4 prefixes longer than /24 (RFC 2317) are listed but
 not checked. nsedit does not change anything in the RIPE Database.
 
 User support

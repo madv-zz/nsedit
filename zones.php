@@ -418,9 +418,10 @@ function remove_old_ptr_record($api, $ip, $hostname) {
     }
 }
 
-# The rows of the "RIPE resources" table: one per reverse zone, combining the stored RIPE data
-# with the zones on the server right now. $onlyproblems leaves out the zones that are fine.
-function ripe_resource_rows($api, $data, $onlyproblems) {
+# One row per reverse zone, combining the stored RIPE data with the zones on the server right
+# now; a prefix that cannot have reverse zones (IPv4 longer than /24) gives one row without zone.
+# $prefix limits it to the zones of that prefix.
+function ripe_zone_rows($api, $data, $prefix = null) {
     $orgs = ripe_orgs();
     $existing = array();
     foreach ($api->listzones() as $z) {
@@ -430,6 +431,9 @@ function ripe_resource_rows($api, $data, $onlyproblems) {
     foreach ($data['resources'] ?? array() as $res) {
         if (!isset($orgs[$res['org']])) {
             continue;  # organisation removed since the last refresh
+        }
+        if ($prefix !== null && $res['prefix'] !== $prefix) {
+            continue;
         }
         $base = array('org' => $res['org'], 'prefix' => $res['prefix'], 'status' => $res['status'], 'netname' => $res['netname']);
         if ($res['error'] !== '') {
@@ -469,8 +473,52 @@ function ripe_resource_rows($api, $data, $onlyproblems) {
                 'state' => $state, 'problem' => $state != 'OK');
         }
     }
-    if ($onlyproblems) {
-        $rows = array_values(array_filter($rows, function ($r) { return $r['problem']; }));
+    return $rows;
+}
+
+# The rows of the "RIPE resources" table: one per prefix, with a summary of its reverse zones
+# (the zones themselves are in ripe_zone_rows). $onlyproblems leaves out the prefixes that are fine.
+function ripe_prefix_rows($api, $data, $onlyproblems) {
+    $byprefix = array();
+    foreach (ripe_zone_rows($api, $data) as $z) {
+        $byprefix[$z['prefix']][] = $z;
+    }
+    $rows = array();
+    foreach ($byprefix as $prefix => $zones) {
+        $count = $onserver = $delegated = 0;
+        $missing = $states = array();
+        $problem = false;
+        foreach ($zones as $z) {
+            if ($z['zone'] !== '') {
+                $count++;
+                $onserver += $z['onserver'] ? 1 : 0;
+                $delegated += $z['ripens'] !== '' ? 1 : 0;
+                if (!$z['onserver']) {
+                    $missing[] = $z['zoneprefix'];
+                }
+            }
+            $states[$z['state']] = ($states[$z['state']] ?? 0) + 1;
+            $problem = $problem || $z['problem'];
+        }
+        # "OK", or e.g. "6× Not delegated in RIPE, 2× OK": problems first, most frequent first;
+        # a single zone without the count
+        $ok = $states['OK'] ?? 0;
+        unset($states['OK']);
+        arsort($states);
+        if ($ok) {
+            $states['OK'] = $ok;
+        }
+        $parts = array();
+        foreach ($states as $state => $n) {
+            $parts[] = ($count > 1 ? "{$n}× " : '') . $state;
+        }
+        if ($onlyproblems && !$problem) {
+            continue;
+        }
+        $rows[] = array('id' => $prefix, 'org' => $zones[0]['org'], 'prefix' => $prefix,
+            'status' => $zones[0]['status'], 'netname' => $zones[0]['netname'], 'zones' => $count,
+            'onserver' => $onserver, 'delegated' => $delegated, 'missing' => $missing,
+            'state' => $problem ? implode(', ', $parts) : 'OK', 'problem' => $problem);
     }
     return $rows;
 }
@@ -968,6 +1016,7 @@ case "ripeorgdelete":
 case "riperesources":
 case "riperefresh":
 case "ripestatus":
+case "ripezones":
     # RIPE resources and their reverse zones (admin only), see includes/ripe.inc.php
     if (!is_adminuser()) {
         jtable_respond(null, 'error', "Only admins can see RIPE resources");
@@ -1016,9 +1065,10 @@ case "ripestatus":
     } elseif ($action == "ripestatus") {
         $data = setting_get('ripe_data', array());
         jtable_respond(array('fetched' => $data['fetched'] ?? 0, 'orgs' => count(ripe_orgs())), 'single');
+    } elseif ($action == "ripezones") {
+        jtable_respond(ripe_zone_rows($api, setting_get('ripe_data', array()), (string) ($_GET['prefix'] ?? '')));
     } else {
-        $rows = ripe_resource_rows($api, setting_get('ripe_data', array()), !empty($_POST['problems']));
-        jtable_respond($rows);
+        jtable_respond(ripe_prefix_rows($api, setting_get('ripe_data', array()), !empty($_POST['problems'])));
     }
     break;
 
