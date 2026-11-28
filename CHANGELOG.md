@@ -2,6 +2,41 @@
 
 What changed in this fork, from where it started to where it is now.
 
+## v2.3.0 (2026-11-28)
+
+Check your RIPE resources and their reverse DNS. Details in steps 17 and 18.
+
+**What it brings**
+
+- **RIPE resources** (#21, #25): a new **RIPE** screen for admins. Enter the handle(s) of your organisation
+  object (e.g. `ORG-EXAMPLE1-RIPE`) and press **Refresh from RIPE**: nsedit lists the prefixes the RIPE NCC
+  issued to them, one row per prefix, with how many of its reverse zones are on this server and delegated
+  in the RIPE Database. Click a prefix for its zones: on the server or not, the nameservers in RIPE, and
+  whether they match the NS records. **Add all zones** adds every reverse zone of a prefix in one go.
+  Only the public RIPE Database is used, so no API key; nothing is changed in the RIPE Database.
+- **Examples** (#23): documentation prefixes (RFC 5737, RFC 3849) in all examples; the example in the
+  "Add reverse zones" form was not a valid prefix.
+
+**Upgrading from v2.2.0**
+
+- Nothing to change in the configuration. The RIPE handles live in a new table `settings` in the user
+  database, which nsedit creates itself on first use.
+- The web server must be able to reach `https://rest.db.ripe.net` for the RIPE screen; the rest of nsedit
+  works without it.
+- New file: `includes/ripe.inc.php`; copy the whole release, not only the changed PHP files.
+
+**Tested**: CI on PHP 8.4, 8.5 and 8.6 with PowerDNS 4.9, 5.0 and 5.1, against a stand-in for the RIPE
+Database; FreeBSD 15.1, OpenBSD 8.0 and NetBSD 11.1 (PHP 8.4) with `contrib/vm-checks.sh`.
+
+**Download and verify**
+
+```sh
+curl -LO https://github.com/madv-zz/nsedit/releases/download/v2.3.0/nsedit-2.3.0.tar.gz
+curl -LO https://github.com/madv-zz/nsedit/releases/download/v2.3.0/nsedit-2.3.0.tar.gz.sha256
+sha256sum -c nsedit-2.3.0.tar.gz.sha256
+gh attestation verify nsedit-2.3.0.tar.gz -R madv-zz/nsedit
+```
+
 ## v2.2.0 (2026-11-25)
 
 Reverse DNS made easier, and a dark theme. Details in steps 13 to 16.
@@ -370,6 +405,12 @@ without the fix (except the SOA serial of reverse zones, see below).
 - Tests run against a stand-in for the RIPE Database (`tests/ripe-mock`, documentation address space
   only), so CI never queries the real RIPE Database: smoke test with `RIPE_MOCK=1`, browser test for the
   screen.
+
+## Step 18: documentation prefixes in examples
+
+- Examples in this changelog and in the code use the documentation ranges (RFC 5737, RFC 3849) and
+  `example.com` (#23), like the README and the web interface. The example `192.0.2.0/22` in the README and
+  the "Add reverse zones" form had host bits set, so nsedit refused it: now `198.51.100.0/22`.
 
 ## Where it is now
 
