@@ -8,14 +8,14 @@ Reverse DNS made easier, and a dark theme. Details in steps 13 to 16.
 
 **What it brings**
 
-- **Add reverse zones for a prefix** (#13): one or more prefixes such as `185.69.204.0/22` or
-  `2a06:900::/29` give every reverse zone that covers them (IPv4 /8, /16 or /24; IPv6 on a nibble), with
+- **Add reverse zones for a prefix** (#13): one or more prefixes such as `198.51.100.0/22` or
+  `2001:db8::/29` give every reverse zone that covers them (IPv4 /8, /16 or /24; IPv6 on a nibble), with
   account, type and nameservers. Existing zones are left alone; at most 256 zones per request. Admins only.
 - **Move records from the parent zone** (#14): when a zone is split off, for example a customer's /56 out of
   a /32, the records inside it move from the parent to the new zone, so they do not become invisible. On by
   default when adding a zone; NS and DS records of the delegation stay in the parent.
-- **PTR records by IP address** (#15): in a reverse zone, type `185.69.204.123` and `mail.example.nl`
-  instead of `123.204.69.185.in-addr.arpa.` and `mail.example.nl.`.
+- **PTR records by IP address** (#15): in a reverse zone, type `198.51.100.123` and `mail.example.com`
+  instead of `123.100.51.198.in-addr.arpa.` and `mail.example.com.`.
 - **Dark mode** (#16): follows the system setting, or pick light or dark with the **Theme** button.
 
 **Upgrading from v2.1.0**
@@ -318,7 +318,7 @@ without the fix (except the SOA serial of reverse zones, see below).
 ## Step 13: add reverse zones for a prefix
 
 - Zones tab, toolbar button **Add reverse zones** (admins only): give one or more prefixes, such as
-  `185.69.204.0/22` or `2a06:900::/29`, and nsedit creates every reverse zone that covers them, with the
+  `198.51.100.0/22` or `2001:db8::/29`, and nsedit creates every reverse zone that covers them, with the
   chosen account, type and nameservers. IPv4 zones are /8, /16 or /24 (a /22 gives four /24 zones), IPv6
   zones end on a nibble (a /29 gives eight /32 zones). Zones that already exist are left alone; a wrong
   prefix (host bits set, IPv4 longer than /24, not an address) stops the request before anything is made.
@@ -338,8 +338,8 @@ without the fix (except the SOA serial of reverse zones, see below).
 ## Step 15: PTR records by IP address
 
 - A PTR record can be added or changed in a reverse zone by typing the IP address as name and the
-  hostname as content, e.g. `185.69.204.123` and `mail.example.nl`, instead of `123.204.69.185.in-addr.arpa.`
-  and `mail.example.nl.`. nsedit turns the address (IPv4 or IPv6) into its reverse name, refuses an
+  hostname as content, e.g. `198.51.100.123` and `mail.example.com`, instead of `123.100.51.198.in-addr.arpa.`
+  and `mail.example.com.`. nsedit turns the address (IPv4 or IPv6) into its reverse name, refuses an
   address outside the zone, and adds the final dot to the hostname. Relative names (`123`) and full
   reverse names keep working as before.
 - Tooltip on the **Label** field of the record form: in a reverse zone it names an address of that zone

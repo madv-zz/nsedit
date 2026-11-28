@@ -995,7 +995,7 @@ $(document).ready(function () {
                 type: 'hidden'
             },
             prefixes: {
-                title: 'Prefixes (one per line, e.g. 192.0.2.0/22 or 2001:db8::/29)',
+                title: 'Prefixes (one per line, e.g. 198.51.100.0/22 or 2001:db8::/29)',
                 type: 'textarea',
                 inputClass: 'prefixes'
             },

@@ -181,7 +181,7 @@ function reverse_name($ip) {
     return implode('.', array_reverse(str_split(bin2hex($packed)))) . '.ip6.arpa.';
 }
 
-# Reverse zones that cover an IPv4/IPv6 prefix such as 185.69.204.0/22 or 2a06:900::/29.
+# Reverse zones that cover an IPv4/IPv6 prefix such as 198.51.100.0/22 or 2001:db8::/29.
 # IPv4 zones are /8, /16 or /24 (a /22 gives four /24 zones), IPv6 zones end on a nibble
 # (a /29 gives eight /32 zones). Returns an array of zone names, or an error string.
 function reverse_zones_for_prefix($prefix, $max) {
