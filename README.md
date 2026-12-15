@@ -23,6 +23,16 @@ Main changes compared to upstream (details in [CHANGELOG.md](CHANGELOG.md)):
   PHP 8.4, 8.5 and 8.6 with PowerDNS 4.9, 5.0 and 5.1. See [Development](#development).
 * Releases with a SHA256 checksum and a build provenance attestation, see [Installing](#installing).
 
+Screenshots
+===========
+
+The zone list with the records of a zone opened, in the light and the dark theme (demo data on
+documentation names and prefixes).
+
+![nsedit, light theme](doc/screenshots/zones-light.png)
+
+![nsedit, dark theme](doc/screenshots/zones-dark.png)
+
 Running with Docker
 ===================
 
@@ -139,6 +149,9 @@ versions, npm checksums and the small patches to jTable are in `vendor/versions.
 with the current jQuery are in `js/jtable-fixes.js`. jTable is unmaintained since 2018: after replacing
 a library, run `tests/ui.py` (CI does). Dependabot does not see these files. Dependabot opens update pull requests for GitHub Actions and Docker
 images after a cooldown of 14 days. Security issues: see [SECURITY.md](SECURITY.md).
+
+The screenshots in `doc/screenshots/` are made with `contrib/screenshots.py` against an empty test stack
+(the script refuses a server that already has zones); the usage is at the top of the script.
 
 FreeBSD, OpenBSD and NetBSD
 ===========================
